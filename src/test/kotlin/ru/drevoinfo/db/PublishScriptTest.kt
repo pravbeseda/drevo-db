@@ -15,16 +15,12 @@ class PublishScriptTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private val script = File("publish.sh").absoluteFile
-    private lateinit var log: File
-
-    private class Run(
-        val exitCode: Int,
-        val output: String,
-    )
+    private lateinit var sandbox: ScriptSandbox
+    private val log get() = sandbox.log
 
     @Before
     fun setUp() {
+        sandbox = ScriptSandbox(temp.root, "publish.sh")
         val db = temp.newFolder("DB")
         db.resolve("main.229.ru.drevoinfo.obb").writeText("old main")
         db.resolve("main.254.ru.drevoinfo.obb").writeText("main")
@@ -32,45 +28,30 @@ class PublishScriptTest {
         db.resolve("patch.258.ru.drevoinfo.obb").writeText("patch")
         db.resolve("stat.txt").writeText("37853;01.10.2026;145;0;9000;12")
         history("254/258\t1.10.2026 - Count: 37853 Added: 145 (0%) Patched: 29086 (76%) - 16")
-        log = temp.newFolder("log")
-        val bin = temp.newFolder("bin")
-        bin.resolve("gh").apply {
-            writeText(FAKE_GH)
-            setExecutable(true)
-        }
-        bin.resolve("git").apply {
-            writeText(FAKE_GIT)
-            setExecutable(true)
-        }
+        sandbox.executable("bin/gh", FAKE_GH)
+        sandbox.executable("bin/git", FAKE_GIT)
     }
 
     private fun history(vararg lines: String) = temp.root.resolve("build-history.txt").writeText(lines.joinToString("\n", postfix = "\n"))
 
     private fun run(
         answer: String = "y",
-        existingTag: Boolean = false,
-        mainRelease: String = "",
+        existingRelease: String = "",
+        releases: String = "[]",
         branch: String = "main",
         historyChanged: Boolean = true,
         historyStaged: Boolean = false,
-    ): Run {
-        val process =
-            ProcessBuilder("bash", script.path)
-                .directory(temp.root)
-                .redirectErrorStream(true)
-                .apply {
-                    environment()["PATH"] = temp.root.resolve("bin").path + File.pathSeparator + System.getenv("PATH")
-                    environment()["FAKE_GH_LOG"] = log.path
-                    environment()["FAKE_GH_EXISTING_TAG"] = if (existingTag) "1" else ""
-                    environment()["FAKE_GH_MAIN_RELEASE"] = mainRelease
-                    environment()["FAKE_GIT_BRANCH"] = branch
-                    environment()["FAKE_GIT_CHANGED"] = if (historyChanged) "1" else ""
-                    environment()["FAKE_GIT_STAGED"] = if (historyStaged) "1" else ""
-                }.start()
-        process.outputStream.bufferedWriter().use { it.write(answer + "\n") }
-        val output = process.inputStream.bufferedReader().readText()
-        return Run(process.waitFor(), output)
-    }
+    ) = sandbox.run(
+        input = answer + "\n",
+        env =
+            mapOf(
+                "FAKE_GH_EXISTING_RELEASE" to existingRelease,
+                "FAKE_GH_RELEASES" to releases,
+                "FAKE_GIT_BRANCH" to branch,
+                "FAKE_GIT_CHANGED" to if (historyChanged) "1" else "",
+                "FAKE_GIT_STAGED" to if (historyStaged) "1" else "",
+            ),
+    )
 
     private fun createdArgs(): List<String> =
         log
@@ -114,11 +95,19 @@ class PublishScriptTest {
 
     @Test
     fun leavesMainOutAndNamesTheReleaseThatHoldsIt() {
-        val run = run(mainRelease = "db-254-257")
+        val run = run(releases = "[${release("db-254-257", "main.254.ru.drevoinfo.obb")}]")
 
         assertEquals(run.output, 0, run.exitCode)
         assertEquals(listOf("patch.258.ru.drevoinfo.obb", "stat.txt", "SHA256SUMS"), uploadedFiles())
         assertTrue(log.resolve("notes").readText().contains("main.254.ru.drevoinfo.obb is attached to db-254-257"))
+    }
+
+    @Test
+    fun attachesMainWhenOnlyAnUnfinishedReleaseHoldsIt() {
+        val run = run(releases = "[${release("db-254-257", "main.254.ru.drevoinfo.obb", draft = true)}]")
+
+        assertEquals(run.output, 0, run.exitCode)
+        assertTrue(uploadedFiles().toString(), "main.254.ru.drevoinfo.obb" in uploadedFiles())
     }
 
     @Test
@@ -129,8 +118,17 @@ class PublishScriptTest {
     }
 
     @Test
+    fun notesListTheReleaseStepsInDrevoAndroid() {
+        run()
+
+        val steps = log.resolve("notes").readLines().filter { it.matches(Regex("""\d\. .*""")) }
+        assertEquals(4, steps.size)
+        assertTrue(steps.first(), steps.first().contains("`./release-prepare.sh --database`"))
+    }
+
+    @Test
     fun checksumsCoverMainEvenWhenItIsNotAttached() {
-        run(mainRelease = "db-254-257")
+        run(releases = "[${release("db-254-257", "main.254.ru.drevoinfo.obb")}]")
 
         val names = log.resolve("SHA256SUMS").readLines().map { it.substringAfter("  ") }
         assertEquals(listOf("main.254.ru.drevoinfo.obb", "patch.258.ru.drevoinfo.obb", "stat.txt"), names)
@@ -139,11 +137,19 @@ class PublishScriptTest {
 
     @Test
     fun refusesATagThatIsAlreadyPublished() {
-        val run = run(existingTag = true)
+        val run = run(existingRelease = "published")
 
         assertNotEquals(0, run.exitCode)
         assertTrue(run.output, run.output.contains("db-254-258"))
         assertTrue(createdArgs().isEmpty())
+    }
+
+    @Test
+    fun publishesOverADraftLeftByAnInterruptedRun() {
+        val run = run(existingRelease = "draft")
+
+        assertEquals(run.output, 0, run.exitCode)
+        assertEquals("db-254-258", createdArgs().first())
     }
 
     @Test
@@ -237,20 +243,21 @@ class PublishScriptTest {
             .joinToString("") { "%02x".format(it) }
 
     private companion object {
-        /** `release view` finds only the tag in FAKE_GH_EXISTING_TAG; `api` lists FAKE_GH_MAIN_RELEASE; `release create` is recorded. */
+        /** `release view` finds the tag when FAKE_GH_EXISTING_RELEASE is `draft` or `published`; `api` filters FAKE_GH_RELEASES; `release create` is recorded. */
         val FAKE_GH =
             """
-            #!/bin/bash
             case "${'$'}1 ${'$'}2" in
-                "release view") [ -n "${'$'}FAKE_GH_EXISTING_TAG" ] ;;
-                "api "*) [ -n "${'$'}FAKE_GH_MAIN_RELEASE" ] && echo "${'$'}FAKE_GH_MAIN_RELEASE"; exit 0 ;;
+                "release view")
+                    [ -n "${'$'}FAKE_GH_EXISTING_RELEASE" ] || exit 1
+                    [ "${'$'}FAKE_GH_EXISTING_RELEASE" = draft ] && echo true || echo false ;;
+                "api "*) jq -r "${'$'}{@: -1}" <<< "${'$'}FAKE_GH_RELEASES" ;;
                 "release create")
                     shift 2
                     previous=""
                     for arg in "${'$'}@"; do
-                        echo "${'$'}arg" >> "${'$'}FAKE_GH_LOG/create-args"
-                        [ "${'$'}previous" = "--notes-file" ] && cp "${'$'}arg" "${'$'}FAKE_GH_LOG/notes"
-                        [ "${'$'}(basename "${'$'}arg")" = "SHA256SUMS" ] && cp "${'$'}arg" "${'$'}FAKE_GH_LOG/SHA256SUMS"
+                        echo "${'$'}arg" >> "${'$'}FAKE_LOG/create-args"
+                        [ "${'$'}previous" = "--notes-file" ] && cp "${'$'}arg" "${'$'}FAKE_LOG/notes"
+                        [ "${'$'}(basename "${'$'}arg")" = "SHA256SUMS" ] && cp "${'$'}arg" "${'$'}FAKE_LOG/SHA256SUMS"
                         previous="${'$'}arg"
                     done
                     exit 0 ;;
@@ -264,8 +271,7 @@ class PublishScriptTest {
          */
         val FAKE_GIT =
             """
-            #!/bin/bash
-            echo "${'$'}*" >> "${'$'}FAKE_GH_LOG/git-calls"
+            echo "${'$'}*" >> "${'$'}FAKE_LOG/git-calls"
             case "${'$'}1" in
                 symbolic-ref) echo "${'$'}FAKE_GIT_BRANCH" ;;
                 diff)

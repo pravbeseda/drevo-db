@@ -30,7 +30,7 @@ Both are SQLite 3 databases with a page size of 1024 bytes, opened read-only by 
 | `1` | This document. |
 
 A client reads `0` and `1` and refuses to ship a database in any higher version. Each client opens only the databases
-released with it, so the check runs when a release is built, not on the device: on Android `release-new-db.sh`
+released with it, so the check runs when a release is built, not on the device: on Android `release-prepare.sh`
 stops the build. A change that an existing client would misread raises the version.
 
 ## `patch`

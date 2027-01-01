@@ -1,0 +1,66 @@
+name: Build database
+
+# Builds the month's patch with make.sh and publishes it as a GitHub Release. By hand it also takes a full build.
+on:
+  schedule:
+    # UTC. The site packs its export on the 1st at about 01:38. GitHub may delay a scheduled run or drop it, so two
+    # more follow; build-due.sh turns them into no-ops once the month is published.
+    - cron: '30 2 1 * *'
+    - cron: '30 10 1 * *'
+    - cron: '30 2 2 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: patch — against the newest main; full — new main and patch
+        type: choice
+        options: [ patch, full ]
+        default: patch
+      dry_run:
+        description: Build only, publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-database
+
+jobs:
+  build:
+    name: Build and publish
+    # publish.sh commits build-history.txt only on main.
+    if: github.ref == 'refs/heads/main' || inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check whether a build is due
+        id: due
+        run: ./build-due.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        if: steps.due.outputs.build == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        if: steps.due.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build and publish
+        if: steps.due.outputs.build == 'true'
+        env:
+          MODE: ${{ inputs.mode || 'patch' }}
+          PUBLISH: ${{ inputs.dry_run && 'n' || 'y' }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The answers to "Продолжить?" in make.sh and "Publish?" in publish.sh.
+          printf 'y\n%s\n' "$PUBLISH" | ./make.sh "$MODE"
