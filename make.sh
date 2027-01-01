@@ -5,6 +5,7 @@
 #   ./make.sh patch   — создать патч к существующей mainBase
 #   ./make.sh full    — пересоздать mainBase и patchBase
 #   ./make.sh         — интерактивный выбор режима
+# 1-го числа каждого месяца patch собирает GitHub Actions (.github/workflows/build-database.yml).
 
 set -eo pipefail
 
@@ -21,6 +22,12 @@ for KIND in main patch; do
         exit 1
     fi
 done
+# The log is committed, so it also knows the builds made on other machines.
+if BUILT=$(grep "^[0-9]*/$BUILD_ID	" "$ROOT_DIR/build-history.txt" 2>/dev/null); then
+    echo "Ошибка: сегодня уже была сборка, она записана в build-history.txt:"
+    echo "$BUILT"
+    exit 1
+fi
 
 # --- Скачивание данных ---
 echo "Скачивание данных..."
@@ -45,36 +52,17 @@ if [ "$MODE" != "patch" ] && [ "$MODE" != "full" ]; then
     exit 1
 fi
 
-# --- Pick the current databases ---
-CURRENT_MAIN=$(ls "$DB_DIR"/main.*.ru.drevoinfo.obb 2>/dev/null | sed 's/.*main\.\([0-9]*\)\..*/\1/' | sort -n | tail -1 || true)
-CURRENT_PATCH=$(ls "$DB_DIR"/patch.*.ru.drevoinfo.obb 2>/dev/null | sed 's/.*patch\.\([0-9]*\)\..*/\1/' | sort -n | tail -1 || true)
-
-if [ -z "$CURRENT_MAIN" ]; then
-    echo "Ошибка: не найден файл main.*.ru.drevoinfo.obb в $DB_DIR"
-    exit 1
-fi
-if [ -z "$CURRENT_PATCH" ]; then
-    echo "Ошибка: не найден файл patch.*.ru.drevoinfo.obb в $DB_DIR"
-    exit 1
-fi
-
+# --- Pick the databases ---
+PATCH_VERSION=$BUILD_ID
+echo ""
 if [ "$MODE" = "patch" ]; then
-    MAIN_VERSION=$CURRENT_MAIN
-    PATCH_VERSION=$BUILD_ID
-    echo ""
+    ./fetch-main.sh
+    MAIN_VERSION=$(ls "$DB_DIR"/main.*.ru.drevoinfo.obb | sed 's/.*main\.\([0-9]*\)\..*/\1/' | sort -n | tail -1)
     echo "=== Режим: PATCH ==="
-    echo "Существующая main: main.${CURRENT_MAIN}.ru.drevoinfo.obb"
-    echo "Текущий patch:     patch.${CURRENT_PATCH}.ru.drevoinfo.obb"
-    echo "---"
     echo "Будет создан:      patch.${PATCH_VERSION}.ru.drevoinfo.obb (патч к main.${MAIN_VERSION})"
 else
     MAIN_VERSION=$BUILD_ID
-    PATCH_VERSION=$BUILD_ID
-    echo ""
     echo "=== Режим: FULL ==="
-    echo "Существующая main: main.${CURRENT_MAIN}.ru.drevoinfo.obb (будет заменена)"
-    echo "Текущий patch:     patch.${CURRENT_PATCH}.ru.drevoinfo.obb"
-    echo "---"
     echo "Будут созданы:     main.${MAIN_VERSION}.ru.drevoinfo.obb"
     echo "                   patch.${PATCH_VERSION}.ru.drevoinfo.obb"
 fi
@@ -89,7 +77,8 @@ esac
 echo ""
 echo "Building the generator..."
 cd "$ROOT_DIR"
-./gradlew --quiet installDist
+# Gradle would swallow the answer to publish.sh when the answers are piped in.
+./gradlew --quiet installDist < /dev/null
 
 # --- Run ---
 echo "Запуск сборки..."

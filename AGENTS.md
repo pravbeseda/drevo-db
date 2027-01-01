@@ -13,19 +13,27 @@ All checked out side by side under `~/Work/drevo/`.
 | `drevo-yii` | The site (legacy PHP) and the backend |
 | `drevo-web` | The new web front end (Angular) |
 | `drevo-db` | This repository: export → `main` + `patch` SQLite databases |
-| `drevo-android` | Android reader; ships the databases as OBB expansion files, its `release-new-db.sh` reads them from `DB/` here |
+| `drevo-android` | Android reader; ships the databases as OBB expansion files, its `release-prepare.sh` takes them from the GitHub Releases here |
 | `drevo-ios` | iOS reader, planned; bundles the same two files |
 
 ## Pipeline
+
+`.github/workflows/build-database.yml` builds and publishes a `patch` on the 1st of every month by running `make.sh`
+with its questions answered; a `full` build is started by hand, there or locally. `build-due.sh` holds a scheduled run
+back until the site has the month's export (by its `Last-Modified`) and once the month has a release; a run on the 1st
+leaves a missing export to the next one, the run on the 2nd fails. Pull `main` before a local build: the workflow
+commits `build-history.txt` there.
 
 `./make.sh [patch|full]` runs `DB/download.sh` (fetches `https://drevo-info.ru/drevo2.tar.gz` and unpacks it into
 `DB/drevo.txt` and `DB/stat.txt`; what produces that archive on the server is not recorded here),
 builds the generator with Gradle and runs it from the repository root — it reads and writes `./DB/` relative to the
 working directory. Each database is named after its build date, `YYMMDD`: `patch` writes
 `DB/patch.<YYMMDD>.ru.drevoinfo.obb` against the newest `main`; `full` writes a new `main` and `patch` pair under the
-same date. A second build on the same day is refused before the download, with the files and the `build-history.txt`
-line to delete for a rebuild. `MakeScriptTest` runs it with fakes for the download, Gradle, the generator and
-`publish.sh`. `DB/` is git-ignored except `download.sh`.
+same date. A second build on the same day is refused before the download, by the files in `DB/` or the line in
+`build-history.txt`; a rebuild deletes both. Before a `patch`, `fetch-main.sh` downloads the newest published `main`
+unless `DB/` has it, so a `full` build made elsewhere is never patched against an older `main`. `MakeScriptTest` runs
+`make.sh` with fakes for the downloads, Gradle, the generator and `publish.sh`; `FetchMainScriptTest` and
+`BuildDueScriptTest` cover the other two scripts. `DB/` is git-ignored except `download.sh`.
 
 `make.sh` ends with `publish.sh`, which can also be run on its own from the repository root. It publishes the
 newest pair as the GitHub Release `db-<main>-<patch>` after a confirmation, with `patch`, `stat.txt`, `SHA256SUMS`
