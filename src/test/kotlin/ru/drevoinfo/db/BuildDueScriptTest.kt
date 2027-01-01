@@ -19,7 +19,14 @@ class BuildDueScriptTest {
     @Before
     fun setUp() {
         sandbox = ScriptSandbox(temp.root, "build-due.sh")
-        sandbox.executable("bin/gh", "[ -z \"\$FAKE_GH_FAILS\" ] && printf '%b' \"\$FAKE_TAGS\"")
+        sandbox.executable(
+            "bin/gh",
+            """
+            [ -n "${'$'}FAKE_GH_FAILS" ] && exit 1
+            [[ " $* " == *" --exclude-drafts "* ]] || echo "${'$'}FAKE_DRAFT"
+            printf '%b' "${'$'}FAKE_TAGS"
+            """.trimIndent(),
+        )
         sandbox.executable("bin/curl", "[ -n \"\$FAKE_MODIFIED\" ] && printf 'HTTP/2 200\\r\\nlast-modified: %s\\r\\n' \"\$FAKE_MODIFIED\"")
         sandbox.executable(
             "bin/date",
@@ -38,6 +45,7 @@ class BuildDueScriptTest {
         day: String = "01",
         modified: String = FEBRUARY,
         tags: String = "db-254-270101\\ndb-254-259\\n",
+        draft: String = "",
         ghFails: Boolean = false,
     ) = sandbox.run(
         event,
@@ -46,6 +54,7 @@ class BuildDueScriptTest {
                 "FAKE_DAY" to day,
                 "FAKE_MODIFIED" to modified,
                 "FAKE_TAGS" to tags,
+                "FAKE_DRAFT" to draft,
                 "FAKE_GH_FAILS" to if (ghFails) "1" else "",
             ),
     )
@@ -63,6 +72,9 @@ class BuildDueScriptTest {
 
     @Test
     fun skipsAMonthThatIsPublished() = assertBuild(false, run(tags = "db-254-270201\\ndb-254-270101\\n"))
+
+    @Test
+    fun buildsWhenTheReleaseOfTheMonthIsOnlyADraft() = assertBuild(true, run(draft = "db-254-270201"))
 
     @Test
     fun waitsOnTheFirstForALateExport() = assertBuild(false, run(modified = JANUARY))

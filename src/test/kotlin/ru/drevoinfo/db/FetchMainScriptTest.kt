@@ -9,7 +9,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.MessageDigest
 
-/** Runs fetch-main.sh against a fake `gh` whose releases hold main.254 and main.270301, the older listed first. */
+/** Runs fetch-main.sh against a fake `gh` that applies the script's own jq filter to a list of releases. */
 class FetchMainScriptTest {
     @get:Rule
     val temp = TemporaryFolder()
@@ -25,7 +25,7 @@ class FetchMainScriptTest {
             "bin/gh",
             """
             case "$1 $2" in
-                "api "*) printf '%b' "${'$'}FAKE_MAINS" ;;
+                "api "*) jq -r "${'$'}{@: -1}" <<< "${'$'}FAKE_RELEASES" ;;
                 "release download")
                     echo "download $3" >> "${'$'}FAKE_LOG/calls"
                     while [ $# -gt 0 ]; do [ "$1" = --dir ] && DIR=$2; shift; done
@@ -39,9 +39,9 @@ class FetchMainScriptTest {
     }
 
     private fun run(
-        mains: String = "main.254.ru.drevoinfo.obb db-254-258\\n$NEWEST db-270301-270301\\n",
+        releases: String = "[$OLDER_RELEASE, ${release("db-270301-270301", NEWEST)}]",
         sha256: String = sha256("new main"),
-    ) = sandbox.run(env = mapOf("FAKE_MAINS" to mains, "FAKE_SHA256" to sha256))
+    ) = sandbox.run(env = mapOf("FAKE_RELEASES" to releases, "FAKE_SHA256" to sha256))
 
     private fun databases() =
         db
@@ -79,8 +79,18 @@ class FetchMainScriptTest {
     }
 
     @Test
+    fun ignoresTheMainOfAnUnfinishedRelease() {
+        db.resolve("main.254.ru.drevoinfo.obb").writeText("main")
+
+        val run = run(releases = "[${release("db-270301-270301", NEWEST, draft = true)}, $OLDER_RELEASE]")
+
+        assertEquals(run.output, 0, run.exitCode)
+        assertEquals(emptyList<String>(), sandbox.calls())
+    }
+
+    @Test
     fun failsWhenNoReleaseHoldsAMain() {
-        val run = run(mains = "")
+        val run = run(releases = "[]")
 
         assertNotEquals(0, run.exitCode)
         assertEquals(emptyList<String>(), sandbox.calls())
@@ -94,5 +104,6 @@ class FetchMainScriptTest {
 
     private companion object {
         const val NEWEST = "main.270301.ru.drevoinfo.obb"
+        val OLDER_RELEASE = release("db-254-258", "main.254.ru.drevoinfo.obb")
     }
 }

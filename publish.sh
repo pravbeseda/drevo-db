@@ -30,13 +30,14 @@ if [ -z "$STATS" ]; then
     exit 1
 fi
 
-if gh release view "$TAG" >/dev/null 2>&1; then
+# A draft is what an interrupted `gh release create` leaves behind, not a published release.
+if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
     echo "Error: release $TAG is already published" >&2
     exit 1
 fi
 
 MAIN_RELEASE=$(gh api "repos/{owner}/{repo}/releases" --paginate \
-    --jq ".[] | select(any(.assets[]; .name == \"$MAIN_FILE\")) | .tag_name")
+    --jq ".[] | select(.draft | not) | select(any(.assets[]; .name == \"$MAIN_FILE\")) | .tag_name")
 MAIN_RELEASE=${MAIN_RELEASE%%$'\n'*}
 
 WORK_DIR=$(mktemp -d)

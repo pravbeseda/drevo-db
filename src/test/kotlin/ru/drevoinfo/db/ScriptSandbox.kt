@@ -53,3 +53,10 @@ class ScriptSandbox(
             ?.readLines()
             .orEmpty()
 }
+
+/** A release as the GitHub API lists it, reduced to the fields the scripts read. */
+fun release(
+    tag: String,
+    asset: String,
+    draft: Boolean = false,
+) = """{"tag_name": "$tag", "draft": $draft, "assets": [{"name": "$asset"}]}"""

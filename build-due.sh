@@ -10,7 +10,8 @@ set -eo pipefail
 EVENT=$1
 
 if [ "$EVENT" = schedule ]; then
-    TAGS=$(gh release list --json tagName --jq '.[].tagName')
+    # `gh release create` leaves a draft behind when it is interrupted.
+    TAGS=$(gh release list --exclude-drafts --json tagName --jq '.[].tagName')
     if RELEASE=$(grep -m1 -- "-$(date -u +%y%m)[0-9][0-9]$" <<< "$TAGS"); then
         echo "::notice::Nothing to build: $RELEASE is this month's release." >&2
         echo "build=false"

@@ -6,7 +6,7 @@
 set -eo pipefail
 
 MAINS=$(gh api "repos/{owner}/{repo}/releases" --paginate \
-    --jq '.[] | .tag_name as $tag | .assets[].name | select(startswith("main.")) | "\(.) \($tag)"')
+    --jq '.[] | select(.draft | not) | .tag_name as $tag | .assets[].name | select(startswith("main.")) | "\(.) \($tag)"')
 if [ -z "$MAINS" ]; then
     echo "Error: no release holds a main database" >&2
     exit 1
