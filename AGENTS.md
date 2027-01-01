@@ -36,12 +36,12 @@ unless `DB/` has it, so a `full` build made elsewhere is never patched against a
 `BuildDueScriptTest` cover the other two scripts. `DB/` is git-ignored except `download.sh`.
 
 `make.sh` ends with `publish.sh`, which can also be run on its own from the repository root. It publishes the
-newest pair as the GitHub Release `db-<main>-<patch>` after a confirmation, with `patch`, `stat.txt`, `SHA256SUMS`
-and the `Count:` line as notes. `main` (~320 MB) is attached only when no earlier release holds it, and the notes
-name the one that does. `SHA256SUMS` always covers both databases. The script refuses a pair that
-`build-history.txt` does not record and a release that is already published; a draft left by an interrupted run does
-not stop it, and a tag left behind by a deleted release is reused. `PublishScriptTest` runs it against a fake `gh`
-and `git`.
+newest pair as the GitHub Release `db-<main>-<patch>` after a confirmation, with `patch`, `stat.txt` and
+`SHA256SUMS`. The notes carry the `Count:` line and the steps that follow in `drevo-android`, a reminder for the
+maintainer. `main` (~320 MB) is attached only when no earlier release holds it, and the notes name the one that does.
+`SHA256SUMS` always covers both databases. The script refuses a pair that `build-history.txt` does not record and a
+release that is already published; a draft left by an interrupted run does not stop it, and a tag left behind by a
+deleted release is reused. `PublishScriptTest` runs it against a fake `gh` and `git`.
 
 `build-history.txt` is a log, not test output: `make.sh` appends the `Count:` line and the patch size after every
 build, and the maintainer reads the patch's growth there to decide when to rebuild `main` with `full`. After a

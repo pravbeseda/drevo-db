@@ -60,6 +60,13 @@ $PATCH_FILE, built against $MAIN_FILE.
 $STATS
 
 $MAIN_NOTE SHA256SUMS covers both databases and stat.txt.
+
+Next, in drevo-android:
+
+1. Run \`./release-prepare.sh --database\` and merge the pull request it opens.
+2. Dispatch the **Release** workflow: it publishes to Play's internal track.
+3. Run \`./release-archive.sh\`.
+4. Check the version installed from the internal track, then dispatch **Promote** and **Rollout**.
 EOF
 
 echo ""

@@ -118,6 +118,15 @@ class PublishScriptTest {
     }
 
     @Test
+    fun notesListTheReleaseStepsInDrevoAndroid() {
+        run()
+
+        val steps = log.resolve("notes").readLines().filter { it.matches(Regex("""\d\. .*""")) }
+        assertEquals(4, steps.size)
+        assertTrue(steps.first(), steps.first().contains("`./release-prepare.sh --database`"))
+    }
+
+    @Test
     fun checksumsCoverMainEvenWhenItIsNotAttached() {
         run(releases = "[${release("db-254-257", "main.254.ru.drevoinfo.obb")}]")
 
